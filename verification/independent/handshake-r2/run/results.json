@@ -1,0 +1,330 @@
+{
+  "source": "D:\\hc\\userFeedback\\cache\\complete-selected21-20261201-r1\\evaluation\\12871\\replay-source\\websocket\\__init__.py",
+  "results": [
+    {
+      "name": "valid_current_nonce",
+      "passed": true,
+      "observed": {
+        "connected": true,
+        "error": null,
+        "socket_closed_before_user_cleanup": [
+          0
+        ],
+        "application_frames": 1,
+        "generated_keys": [
+          "7f5u6+c3yz7gRdYXMfNyCA=="
+        ],
+        "request_sent": true,
+        "accept_exact_match": true,
+        "accept_casefold_match": true
+      }
+    },
+    {
+      "name": "reject_missing",
+      "passed": true,
+      "observed": {
+        "connected": false,
+        "error": "WebSocketException",
+        "socket_closed_before_user_cleanup": [
+          1
+        ],
+        "application_frames": 0,
+        "generated_keys": [
+          "3wgkRB3IJXZngQLn48vYEg=="
+        ],
+        "request_sent": true,
+        "accept_exact_match": true,
+        "accept_casefold_match": true
+      }
+    },
+    {
+      "name": "reject_unknown",
+      "passed": true,
+      "observed": {
+        "connected": false,
+        "error": "WebSocketException",
+        "socket_closed_before_user_cleanup": [
+          1
+        ],
+        "application_frames": 0,
+        "generated_keys": [
+          "s4YE1UGE5b7CA9rKXwgyeg=="
+        ],
+        "request_sent": true,
+        "accept_exact_match": true,
+        "accept_casefold_match": true
+      }
+    },
+    {
+      "name": "reject_multiple",
+      "passed": true,
+      "observed": {
+        "connected": false,
+        "error": "WebSocketException",
+        "socket_closed_before_user_cleanup": [
+          1
+        ],
+        "application_frames": 0,
+        "generated_keys": [
+          "nSLQWjAmc5WYkKXFyyFqQA=="
+        ],
+        "request_sent": true,
+        "accept_exact_match": true,
+        "accept_casefold_match": true
+      }
+    },
+    {
+      "name": "reject_duplicate-protocol",
+      "passed": true,
+      "observed": {
+        "connected": false,
+        "error": "WebSocketException",
+        "socket_closed_before_user_cleanup": [
+          1
+        ],
+        "application_frames": 0,
+        "generated_keys": [
+          "9oh0+I0gYD+nddHNbIub7A=="
+        ],
+        "request_sent": true,
+        "accept_exact_match": true,
+        "accept_casefold_match": true
+      }
+    },
+    {
+      "name": "reject_duplicate-accept",
+      "passed": true,
+      "observed": {
+        "connected": false,
+        "error": "WebSocketException",
+        "socket_closed_before_user_cleanup": [
+          1
+        ],
+        "application_frames": 0,
+        "generated_keys": [
+          "2ASw2XZx69LcpUrv05r4bQ=="
+        ],
+        "request_sent": true,
+        "accept_exact_match": true,
+        "accept_casefold_match": true
+      }
+    },
+    {
+      "name": "reject_wrong",
+      "passed": true,
+      "observed": {
+        "connected": false,
+        "error": "WebSocketException",
+        "socket_closed_before_user_cleanup": [
+          1
+        ],
+        "application_frames": 0,
+        "generated_keys": [
+          "xlYgIMe1hr+g+1cR13a6Kg=="
+        ],
+        "request_sent": true,
+        "accept_exact_match": false,
+        "accept_casefold_match": false
+      }
+    },
+    {
+      "name": "reject_case",
+      "passed": false,
+      "observed": {
+        "connected": true,
+        "error": null,
+        "socket_closed_before_user_cleanup": [
+          0
+        ],
+        "application_frames": 1,
+        "generated_keys": [
+          "jp8YlwXKaUMaZZBtvGjuvg=="
+        ],
+        "request_sent": true,
+        "accept_exact_match": false,
+        "accept_casefold_match": true
+      }
+    },
+    {
+      "name": "invalid_offers_[]",
+      "passed": true,
+      "observed": {
+        "connected": false,
+        "error": "WebSocketException",
+        "socket_closed_before_user_cleanup": [
+          0
+        ],
+        "application_frames": 0,
+        "generated_keys": [],
+        "request_sent": false,
+        "accept_exact_match": null,
+        "accept_casefold_match": null
+      }
+    },
+    {
+      "name": "invalid_offers_['']",
+      "passed": true,
+      "observed": {
+        "connected": false,
+        "error": "WebSocketException",
+        "socket_closed_before_user_cleanup": [
+          0
+        ],
+        "application_frames": 0,
+        "generated_keys": [],
+        "request_sent": false,
+        "accept_exact_match": null,
+        "accept_casefold_match": null
+      }
+    },
+    {
+      "name": "invalid_offers_['binary.v2', 'binary.v2']",
+      "passed": true,
+      "observed": {
+        "connected": false,
+        "error": "WebSocketException",
+        "socket_closed_before_user_cleanup": [
+          0
+        ],
+        "application_frames": 0,
+        "generated_keys": [],
+        "request_sent": false,
+        "accept_exact_match": null,
+        "accept_casefold_match": null
+      }
+    },
+    {
+      "name": "invalid_offers_['bad\\r\\nX: y']",
+      "passed": true,
+      "observed": {
+        "connected": false,
+        "error": "WebSocketException",
+        "socket_closed_before_user_cleanup": [
+          0
+        ],
+        "application_frames": 0,
+        "generated_keys": [],
+        "request_sent": false,
+        "accept_exact_match": null,
+        "accept_casefold_match": null
+      }
+    },
+    {
+      "name": "invalid_offers_['two words']",
+      "passed": true,
+      "observed": {
+        "connected": false,
+        "error": "WebSocketException",
+        "socket_closed_before_user_cleanup": [
+          0
+        ],
+        "application_frames": 0,
+        "generated_keys": [],
+        "request_sent": false,
+        "accept_exact_match": null,
+        "accept_casefold_match": null
+      }
+    },
+    {
+      "name": "two_redirects_fresh_nonces",
+      "passed": true,
+      "observed": {
+        "connected": true,
+        "error": null,
+        "socket_closed_before_user_cleanup": [
+          1,
+          1,
+          0
+        ],
+        "application_frames": 1,
+        "generated_keys": [
+          "Q3tBBAHEIvIEfz0xC5rQkg==",
+          "Z8jIqyaGHaxi0rHNaLiKPA==",
+          "aYjuj8dTtbQthzDnuS3pNQ=="
+        ],
+        "request_sent": true,
+        "accept_exact_match": true,
+        "accept_casefold_match": true
+      }
+    },
+    {
+      "name": "redirect_rejects_previous_nonce",
+      "passed": true,
+      "observed": {
+        "connected": false,
+        "error": "WebSocketException",
+        "socket_closed_before_user_cleanup": [
+          1,
+          1
+        ],
+        "application_frames": 0,
+        "generated_keys": [
+          "mV9s9HD1uquvnhHz0Lbqqw==",
+          "fEMKiz7Ml+QOquBKpANKtg=="
+        ],
+        "request_sent": true,
+        "accept_exact_match": false,
+        "accept_casefold_match": false
+      }
+    },
+    {
+      "name": "redirect_duplicate_protocol_cleanup",
+      "passed": true,
+      "observed": {
+        "connected": false,
+        "error": "WebSocketException",
+        "socket_closed_before_user_cleanup": [
+          1,
+          1
+        ],
+        "application_frames": 0,
+        "generated_keys": [
+          "IOjBd9673duhNEf1Jxvq1Q==",
+          "Itj2vJr+vAPBNGaLkmbGRQ=="
+        ],
+        "request_sent": true,
+        "accept_exact_match": true,
+        "accept_casefold_match": true
+      }
+    },
+    {
+      "name": "app_valid_current_nonce",
+      "passed": true,
+      "observed": {
+        "connected": true,
+        "error": [],
+        "socket_closed_before_user_cleanup": [
+          1
+        ],
+        "application_frames": 1,
+        "generated_keys": [
+          "XiHQWq3Mws+/SGjP2xnxfA=="
+        ],
+        "request_sent": true,
+        "accept_exact_match": true,
+        "accept_casefold_match": true
+      }
+    },
+    {
+      "name": "app_rejects_case_changed_accept",
+      "passed": false,
+      "observed": {
+        "connected": true,
+        "error": [],
+        "socket_closed_before_user_cleanup": [
+          1
+        ],
+        "application_frames": 1,
+        "generated_keys": [
+          "oxnO7DHub+mB3vzAG8b3Og=="
+        ],
+        "request_sent": true,
+        "accept_exact_match": false,
+        "accept_casefold_match": true
+      }
+    }
+  ],
+  "passed": 16,
+  "failed": 2,
+  "scope": "No network socket opened; transport factory supplies recording in-memory wires; handshake parser, fresh nonce generation, validation and app callbacks are actual product code."
+}

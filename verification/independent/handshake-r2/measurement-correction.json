@@ -1,0 +1,5 @@
+{
+  "previous": "../handshake",
+  "change": "Count only text/binary frames as application data, excluding the app close control frame. Previous connection and case-mismatch findings remain valid.",
+  "product_changed": false
+}

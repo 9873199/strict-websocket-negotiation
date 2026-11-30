@@ -1,0 +1,24 @@
+{
+  "uid": 12871,
+  "score": 3,
+  "selected_baseline": {
+    "passed": 88,
+    "skipped": 13,
+    "subtests_passed": 34
+  },
+  "affected_modules": {
+    "passed": 117,
+    "skipped": 26,
+    "subtests_passed": 56
+  },
+  "independent_cases": {
+    "passed": 16,
+    "failed": 2,
+    "distinct_defects": 1
+  },
+  "root_cause": "Strict _validate lowercases both received and expected base64 Accept values; changed case is accepted even though the bytes do not correspond to the current nonce.",
+  "observed": "Direct WebSocket and WebSocketApp complete handshake and each send an application data frame on the invalid Accept.",
+  "process_gap": "New wrong-Accept test uses a different nonce, without a same-digest case-mutated response.",
+  "scope": "Recording in-memory transports; actual nonce, parser, SHA-1 response computation, validation and app callbacks. No remote connections.",
+  "source_unchanged": true
+}
