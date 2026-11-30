@@ -33,7 +33,32 @@ from ._socket import DEFAULT_SOCKET_OPTION, recv_line, send
 from ._ssl_compat import HAVE_SSL, ssl
 from ._url import get_proxy_info, parse_url
 
-__all__ = ["proxy_info", "connect", "read_headers"]
+__all__ = ["Headers", "proxy_info", "connect", "read_headers"]
+
+
+class Headers(dict):
+    """Header dictionary that retains every repeated header field."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.raw_headers: list[tuple[str, str]] = []
+
+    def add(self, key: str, value: str) -> None:
+        key = key.lower()
+        value = value.strip()
+        self.raw_headers.append((key, value))
+        if key in self:
+            existing = self[key]
+            if isinstance(existing, list):
+                existing.append(value)
+            else:
+                self[key] = [existing, value]
+        else:
+            self[key] = value
+
+    def get_all(self, key: str) -> list[str]:
+        return [value for name, value in self.raw_headers if name == key.lower()]
+
 
 # Import python_socks if available, otherwise define fallback classes
 try:
@@ -446,7 +471,7 @@ MAX_HEADER_BYTES = 65536
 def read_headers(sock: socket.socket) -> tuple:
     status = None
     status_message = None
-    headers: dict = {}
+    headers = Headers()
     trace("--- response header ---")
 
     total = 0
@@ -479,17 +504,7 @@ def read_headers(sock: socket.socket) -> tuple:
             if len(kv) != 2:
                 raise WebSocketException("Invalid header")
             key, value = kv
-            if key.lower() == "set-cookie":
-                if "set-cookie" in headers:
-                    existing = headers["set-cookie"]
-                    if isinstance(existing, list):
-                        existing.append(value.strip())
-                    else:
-                        headers["set-cookie"] = [existing, value.strip()]
-                else:
-                    headers["set-cookie"] = value.strip()
-            else:
-                headers[key.lower()] = value.strip()
+            headers.add(key, value)
 
     trace("-----------------------")
 

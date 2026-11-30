@@ -48,6 +48,8 @@ class SockMock:
     def __init__(self):
         self.data = []
         self.sent = []
+        self.closed = 0
+        self._closed = False
 
     def add_packet(self, data):
         self.data.append(data)
@@ -70,7 +72,8 @@ class SockMock:
         return len(data)
 
     def close(self):
-        pass
+        self.closed += 1
+        self._closed = True
 
 
 class HeaderSockMock(SockMock):

@@ -72,6 +72,7 @@ class WebSocketApp:
         get_mask_key: Optional[Callable] = None,
         cookie: Optional[str] = None,
         subprotocols: Optional[list[str]] = None,
+        strict_subprotocol_negotiation: bool = False,
         on_data: Optional[Callable] = None,
         socket: Optional[socket.socket] = None,
     ) -> None:
@@ -141,6 +142,8 @@ class WebSocketApp:
             Cookie value.
         subprotocols: list
             List of available sub protocols. Default is None.
+        strict_subprotocol_negotiation: bool
+            Require the server to select exactly one offered subprotocol.
         socket: socket
             Pre-initialized stream socket. With a wss:// URL, a socket that is
             not already an ssl.SSLSocket is wrapped in TLS using sslopt.
@@ -169,6 +172,7 @@ class WebSocketApp:
         self.ping_timeout: Optional[Union[float, int]] = None
         self.ping_payload = ""
         self.subprotocols = subprotocols
+        self.strict_subprotocol_negotiation = strict_subprotocol_negotiation
         self.prepared_socket = socket
         self.has_errored = False
         self.has_done_teardown = False
@@ -284,6 +288,7 @@ class WebSocketApp:
         proxy_type: Optional[str] = None,
         reconnect: Optional[int] = None,
         redirect_limit: int = 3,
+        strict_subprotocol_negotiation: Optional[bool] = None,
     ) -> bool:
         """
         Run event loop for WebSocket framework.
@@ -340,6 +345,9 @@ class WebSocketApp:
             validated against an allowlist and a redirect could point the
             connection at another host. A refused redirect is reported to
             ``on_error`` as a ``WebSocketException``.
+        strict_subprotocol_negotiation: bool
+            Require the server to select exactly one offered subprotocol.
+            Defaults to the value given to ``WebSocketApp``.
 
         Returns
         -------
@@ -450,6 +458,11 @@ class WebSocketApp:
                     http_proxy_auth=http_proxy_auth,
                     http_proxy_timeout=http_proxy_timeout,
                     subprotocols=self.subprotocols,
+                    strict_subprotocol_negotiation=(
+                        self.strict_subprotocol_negotiation
+                        if strict_subprotocol_negotiation is None
+                        else strict_subprotocol_negotiation
+                    ),
                     host=host,
                     origin=origin,
                     suppress_origin=suppress_origin,

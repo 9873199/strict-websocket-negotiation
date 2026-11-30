@@ -993,6 +993,50 @@ class WebSocketAppUnitTests(unittest.TestCase):
                 app.on_error.assert_called_once_with(app, error)
                 self._assert_run_forever_cleanup(app, sock)
 
+    def test_run_forever_passes_strict_subprotocol_negotiation(self):
+        app = ws.WebSocketApp(
+            "ws://example.com",
+            subprotocols=["binary.v2"],
+            strict_subprotocol_negotiation=True,
+        )
+        sock = mock.Mock()
+
+        def stop_after_open(*args):
+            app.keep_running = False
+
+        app.on_open = stop_after_open
+        with mock.patch("websocket._app.WebSocket", return_value=sock):
+            app.run_forever(reconnect=0)
+
+        self.assertTrue(
+            sock.connect.call_args.kwargs["strict_subprotocol_negotiation"]
+        )
+        self.assertEqual(
+            sock.connect.call_args.kwargs["subprotocols"], ["binary.v2"]
+        )
+
+    def test_run_forever_strict_handshake_failure_cleans_up(self):
+        app = ws.WebSocketApp(
+            "ws://example.com",
+            subprotocols=["binary.v2"],
+            strict_subprotocol_negotiation=True,
+        )
+        app.on_error = mock.Mock()
+        app.on_close = mock.Mock()
+        app.on_open = mock.Mock()
+        sock = mock.Mock()
+        handshake_error = ws.WebSocketException("Invalid WebSocket Header")
+        sock.connect.side_effect = handshake_error
+
+        with mock.patch("websocket._app.WebSocket", return_value=sock):
+            result = app.run_forever(reconnect=0)
+
+        self.assertTrue(result)
+        app.on_open.assert_not_called()
+        app.on_error.assert_called_once_with(app, handshake_error)
+        self._assert_run_forever_cleanup(app, sock)
+        sock.send.assert_not_called()
+
     def test_run_forever_graceful_close_returns_false(self):
         for custom_dispatcher in (False, True):
             with self.subTest(custom_dispatcher=custom_dispatcher):

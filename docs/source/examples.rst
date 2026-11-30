@@ -194,6 +194,27 @@ so your code must handle the data sent over the WebSocket connection.
   ... subprotocols=["STOMP"], on_message=on_message)
   >>> wsapp.run_forever()  # doctest: +SKIP
 
+**Strict subprotocol negotiation**
+
+Set ``strict_subprotocol_negotiation=True`` when the application must not use
+the connection unless the server selects exactly one offered subprotocol. The
+outgoing names must be ordered, non-empty, unique HTTP tokens, so they cannot
+contain commas, whitespace, or header-injection characters. The opening
+handshake fails if a 101 response omits the selected header, sends more than
+one header, sends multiple values, or selects a value that was not offered.
+
+.. doctest:: subprotocols
+
+  >>> ws = websocket.WebSocket()
+  >>> ws.connect("wss://example.com/websocket",
+  ... subprotocols=["binary.v2", "text.v2"],
+  ... strict_subprotocol_negotiation=True)  # doctest: +SKIP
+
+The same option is accepted by ``create_connection``, ``WebSocketApp`` and
+``WebSocketApp.run_forever``. A failed handshake closes the new socket before
+the connection is marked connected. The default false value retains the
+library's historical behavior.
+
 Suppress Origin Header
 -------------------------
 

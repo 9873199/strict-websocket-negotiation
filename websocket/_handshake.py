@@ -20,6 +20,7 @@ limitations under the License.
 import hashlib
 import hmac
 import os
+import re
 import socket
 from base64 import encodebytes as base64encode
 from http import HTTPStatus
@@ -47,6 +48,45 @@ SUCCESS_STATUSES = SUPPORTED_REDIRECT_STATUSES + (HTTPStatus.SWITCHING_PROTOCOLS
 
 CookieJar = SimpleCookieJar()
 
+TOKEN_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
+
+
+def _normalize_subprotocols(
+    subprotocols: Optional[List[str]],
+    strict: bool = False,
+    header: Any = None,
+) -> Optional[List[str]]:
+    if subprotocols is None:
+        return None
+    if not strict:
+        if isinstance(subprotocols, str):
+            return [subprotocols]
+        return subprotocols
+    if header is not None:
+        if isinstance(header, dict):
+            custom_names = [name.lower() for name in header]
+        else:
+            custom_names = [
+                entry.split(":", 1)[0].strip().lower() for entry in header
+            ]
+        if "sec-websocket-protocol" in custom_names:
+            raise WebSocketException(
+                "Sec-WebSocket-Protocol cannot be supplied as a custom header"
+            )
+    if not isinstance(subprotocols, list) or not subprotocols:
+        raise WebSocketException("subprotocols must be a non-empty list")
+
+    seen: set[str] = set()
+    normalized: List[str] = []
+    for subprotocol in subprotocols:
+        if not isinstance(subprotocol, str) or not TOKEN_RE.fullmatch(subprotocol):
+            raise WebSocketException("subprotocols must contain valid HTTP tokens")
+        if subprotocol in seen:
+            raise WebSocketException("subprotocols must not contain duplicates")
+        seen.add(subprotocol)
+        normalized.append(subprotocol)
+    return normalized
+
 
 class handshake_response:
     def __init__(
@@ -70,6 +110,11 @@ def handshake(
     resource: str,
     **options: Any,
 ) -> handshake_response:
+    options = dict(options)
+    strict = bool(options.get("strict_subprotocol_negotiation", False))
+    options["subprotocols"] = _normalize_subprotocols(
+        options.get("subprotocols"), strict, options.get("header")
+    )
     headers, key = _get_handshake_headers(resource, url, hostname, port, options)
 
     header_str = "\r\n".join(headers)
@@ -79,7 +124,7 @@ def handshake(
     status, resp = _get_resp_headers(sock)
     if status in SUPPORTED_REDIRECT_STATUSES:
         return handshake_response(status, resp, None, hostname)
-    success, subproto = _validate(resp, key, options.get("subprotocols"))
+    success, subproto = _validate(resp, key, options.get("subprotocols"), strict)
     if not success:
         raise WebSocketException("Invalid WebSocket Header")
 
@@ -215,24 +260,47 @@ _HEADERS_TO_CHECK = {
 }
 
 
-def _validate(headers: dict, key: str, subprotocols: Optional[List[str]]) -> tuple:
+def _validate(
+    headers: dict,
+    key: str,
+    subprotocols: Optional[List[str]],
+    strict: bool = False,
+) -> tuple:
     subproto = None
     for k, v in _HEADERS_TO_CHECK.items():
-        r = headers.get(k, None)
+        values = _header_values(headers, k)
+        r = values[-1] if values else None
         if not r:
             return False, None
         r = [x.strip().lower() for x in r.split(",")]
         if v not in r:
             return False, None
 
-    if subprotocols:
-        subproto = headers.get("sec-websocket-protocol", None)
-        if not subproto or subproto.lower() not in [s.lower() for s in subprotocols]:
+    protocol_headers = _header_values(headers, "sec-websocket-protocol")
+    accept_headers = _header_values(headers, "sec-websocket-accept")
+    if strict:
+        if len(accept_headers) != 1:
+            return False, None
+        if len(protocol_headers) != (1 if subprotocols else 0):
+            return False, None
+        if subprotocols:
+            selected = protocol_headers[0]
+            if not TOKEN_RE.fullmatch(selected) or selected not in subprotocols:
+                return False, None
+            subproto = selected
+    elif subprotocols:
+        subproto = protocol_headers[-1] if protocol_headers else None
+        if not subproto or subproto.lower() not in [
+            s.lower() for s in subprotocols
+        ]:
             error(f"Invalid subprotocol: {subprotocols}")
             return False, None
         subproto = subproto.lower()
 
-    result = headers.get("sec-websocket-accept", None)
+    if strict:
+        result = accept_headers[0]
+    else:
+        result = accept_headers[-1] if accept_headers else None
     if not result:
         return False, None
     result = result.lower()
@@ -247,6 +315,16 @@ def _validate(headers: dict, key: str, subprotocols: Optional[List[str]]) -> tup
         return True, subproto
     else:
         return False, None
+
+
+def _header_values(headers: dict, name: str) -> List[str]:
+    get_all = getattr(headers, "get_all", None)
+    if get_all is not None:
+        return get_all(name)
+    if name not in headers:
+        return []
+    value = headers[name]
+    return value if isinstance(value, list) else [value]
 
 
 def _create_sec_websocket_key() -> str:

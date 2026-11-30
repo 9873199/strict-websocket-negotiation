@@ -6,6 +6,8 @@ import socket
 import struct
 import threading
 import unittest
+import hashlib
+from base64 import encodebytes as base64encode
 from base64 import decodebytes as base64decode
 from unittest import mock
 
@@ -59,6 +61,29 @@ TEST_WITH_INTERNET = os.environ.get("TEST_WITH_INTERNET", "0") == "1"
 LOCAL_WS_SERVER_PORT = os.environ.get("LOCAL_WS_SERVER_PORT", "-1")
 TEST_WITH_LOCAL_SERVER = LOCAL_WS_SERVER_PORT != "-1"
 TRACEABLE = True
+
+
+def accept_value(key: str) -> str:
+    digest = hashlib.sha1(
+        f"{key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11".encode("utf-8")
+    ).digest()
+    return base64encode(digest).decode("utf-8").strip()
+
+
+def handshake_packet(key: str, *lines: bytes) -> bytes:
+    return (
+        b"HTTP/1.1 101 Switching Protocols\r\n"
+        b"Connection: Upgrade\r\n"
+        b"Upgrade: websocket\r\n"
+        + f"Sec-WebSocket-Accept: {accept_value(key)}\r\n".encode("ascii")
+        + b"".join(lines)
+        + b"\r\n"
+    )
+
+
+class RecordingSockMock(SockMock):
+    def shutdown(self):
+        self.closed += 1
 
 
 def create_mask_key(_):
@@ -143,6 +168,32 @@ class WebSocketTest(unittest.TestCase):
         header = required_header.copy()
         # This case will print out a logging error using the error() function, but that is expected
         self.assertEqual(_validate_header(header, key, ["Sub1", "suB2"]), (False, None))
+
+        strict_header = required_header.copy()
+        strict_header["sec-websocket-protocol"] = "Sub1"
+        self.assertEqual(
+            _validate_header(
+                strict_header,
+                key,
+                ["Sub1", "suB2"],
+                strict=True,
+            ),
+            (True, "Sub1"),
+        )
+        strict_header["sec-websocket-protocol"] = "sub1"
+        self.assertEqual(
+            _validate_header(
+                strict_header,
+                key,
+                ["Sub1", "suB2"],
+                strict=True,
+            ),
+            (False, None),
+        )
+        self.assertEqual(
+            _validate_header(strict_header, key, None, strict=True),
+            (False, None),
+        )
 
     def test_read_header(self):
         status, header, _ = read_headers(HeaderSockMock("data/header01.txt"))
@@ -795,6 +846,321 @@ class HandshakeTest(unittest.TestCase):
         except (WebSocketAddressException, OSError, socket.timeout):
             # Expected - connection should fail, but parameter was accepted
             pass
+
+    def test_strict_subprotocol_request_uses_ordered_tokens(self):
+        with mock.patch(
+            "websocket._handshake._create_sec_websocket_key",
+            return_value="c6b8hTg4EeGb2gQMztV1/g==",
+        ):
+            headers, _ = _get_handshake_headers(
+                "/",
+                "ws://example.com",
+                "example.com",
+                80,
+                {
+                    "subprotocols": ["binary.v2", "text.v2"],
+                    "strict_subprotocol_negotiation": True,
+                },
+            )
+
+        self.assertIn("Sec-WebSocket-Protocol: binary.v2,text.v2", headers)
+
+    def test_legacy_subprotocol_string_remains_supported(self):
+        sock = RecordingSockMock()
+        key = "c6b8hTg4EeGb2gQMztV1/g=="
+        sock.add_packet(
+            handshake_packet(key, b"Sec-WebSocket-Protocol: binary.v2\r\n")
+        )
+        with mock.patch(
+            "websocket._handshake._create_sec_websocket_key", return_value=key
+        ):
+            from websocket._handshake import handshake
+
+            response = handshake(
+                sock,
+                "ws://example.com",
+                "example.com",
+                80,
+                "/",
+                subprotocols="binary.v2",
+            )
+
+        self.assertEqual(response.subprotocol, "binary.v2")
+        self.assertTrue(
+            any(b"Sec-WebSocket-Protocol: binary.v2" in data for data in sock.sent)
+        )
+
+    def test_strict_subprotocol_request_rejects_invalid_values(self):
+        invalid_values = [
+            [],
+            ["binary.v2", "binary.v2"],
+            [""],
+            ["bad protocol"],
+            ["binary\r\nX-Injected: yes"],
+        ]
+        for subprotocols in invalid_values:
+            with self.subTest(subprotocols=subprotocols):
+                with self.assertRaises(WebSocketException):
+                    ws.WebSocket().connect(
+                        "ws://example.com",
+                        subprotocols=subprotocols,
+                        strict_subprotocol_negotiation=True,
+                    )
+
+        sock = RecordingSockMock()
+        with self.assertRaises(WebSocketException):
+            ws.WebSocket().connect(
+                "ws://example.com",
+                socket=sock,
+                subprotocols=["binary.v2"],
+                header=["Sec-WebSocket-Protocol: spoofed.v1"],
+                strict_subprotocol_negotiation=True,
+        )
+        self.assertEqual(sock.sent, [])
+        self.assertEqual(sock.closed, 1)
+
+    def test_strict_subprotocol_success_and_failure_cleanup(self):
+        key = "c6b8hTg4EeGb2gQMztV1/g=="
+        success_sock = RecordingSockMock()
+        success_sock.add_packet(
+            handshake_packet(key, b"Sec-WebSocket-Protocol: binary.v2\r\n")
+        )
+        with mock.patch(
+            "websocket._handshake._create_sec_websocket_key", return_value=key
+        ):
+            websock = ws.WebSocket()
+            websock.connect(
+                "ws://example.com",
+                socket=success_sock,
+                subprotocols=["binary.v2", "text.v2"],
+                strict_subprotocol_negotiation=True,
+            )
+
+        try:
+            self.assertTrue(websock.connected)
+            self.assertEqual(websock.getsubprotocol(), "binary.v2")
+            self.assertTrue(
+                any(
+                    b"Sec-WebSocket-Protocol: binary.v2,text.v2" in data
+                    for data in success_sock.sent
+                )
+            )
+        finally:
+            websock.shutdown()
+
+        failure_cases = [
+            (),
+            (
+                b"Sec-WebSocket-Protocol: text.v2\r\n"
+                b"Sec-WebSocket-Protocol: binary.v2\r\n",
+            ),
+            (b"Sec-WebSocket-Protocol: binary.v2,text.v2\r\n",),
+            (b"Sec-WebSocket-Protocol: unoffered.v1\r\n",),
+        ]
+        for extra_headers in failure_cases:
+            with self.subTest(extra_headers=extra_headers):
+                failure_sock = RecordingSockMock()
+                failure_sock.add_packet(handshake_packet(key, *extra_headers))
+                websock = ws.WebSocket()
+                with mock.patch(
+                    "websocket._handshake._create_sec_websocket_key",
+                    return_value=key,
+                ), self.assertRaises(WebSocketException):
+                    websock.connect(
+                        "ws://example.com",
+                        socket=failure_sock,
+                        subprotocols=["binary.v2"],
+                        strict_subprotocol_negotiation=True,
+                    )
+                self.assertFalse(websock.connected)
+                self.assertIsNone(websock.sock)
+                self.assertEqual(failure_sock.closed, 1)
+                self.assertEqual(len(failure_sock.sent), 1)
+                self.assertTrue(
+                    failure_sock.sent[0].startswith(b"GET / HTTP/1.1\r\n")
+                )
+
+    def test_strict_rejects_duplicate_protocol_or_accept_headers(self):
+        key = "c6b8hTg4EeGb2gQMztV1/g=="
+        packets = [
+            handshake_packet(
+                key,
+                b"Sec-WebSocket-Protocol: binary.v2\r\n",
+                b"Sec-WebSocket-Protocol: binary.v2\r\n",
+            ),
+            handshake_packet(
+                key,
+                b"Sec-WebSocket-Protocol: binary.v2\r\n",
+                f"Sec-WebSocket-Accept: {accept_value(key)}\r\n".encode("ascii"),
+            ),
+        ]
+        for packet in packets:
+            failure_sock = RecordingSockMock()
+            failure_sock.add_packet(packet)
+            websock = ws.WebSocket()
+            with mock.patch(
+                "websocket._handshake._create_sec_websocket_key", return_value=key
+            ), self.assertRaises(WebSocketException):
+                websock.connect(
+                    "ws://example.com",
+                    socket=failure_sock,
+                    subprotocols=["binary.v2"],
+                    strict_subprotocol_negotiation=True,
+                )
+            self.assertFalse(websock.connected)
+            self.assertEqual(failure_sock.closed, 1)
+
+    def test_strict_wrong_accept_corresponds_to_current_key(self):
+        key = "c6b8hTg4EeGb2gQMztV1/g=="
+        stale_key = "AAAAAAAAAAAAAAAAAAAAAA=="
+        failure_sock = RecordingSockMock()
+        failure_sock.add_packet(
+            handshake_packet(
+                stale_key,
+                b"Sec-WebSocket-Protocol: binary.v2\r\n",
+            )
+        )
+
+        websock = ws.WebSocket()
+        with mock.patch(
+            "websocket._handshake._create_sec_websocket_key", return_value=key
+        ), self.assertRaises(WebSocketException):
+            websock.connect(
+                "ws://example.com",
+                socket=failure_sock,
+                subprotocols=["binary.v2"],
+                strict_subprotocol_negotiation=True,
+            )
+
+        self.assertFalse(websock.connected)
+        self.assertEqual(failure_sock.closed, 1)
+
+    def test_strict_redirect_uses_fresh_key_and_per_hop_negotiation(self):
+        first_key = "c6b8hTg4EeGb2gQMztV1/g=="
+        second_key = "AAAAAAAAAAAAAAAAAAAAAA=="
+        first_sock = RecordingSockMock()
+        second_sock = RecordingSockMock()
+        first_sock.add_packet(
+            b"HTTP/1.1 302 Found\r\nLocation: ws://redirect/\r\n\r\n"
+        )
+        second_sock.add_packet(
+            handshake_packet(
+                second_key,
+                b"Sec-WebSocket-Protocol: binary.v2\r\n",
+            )
+        )
+        connect_results = [
+            (first_sock, ("origin", 80, "/")),
+            (second_sock, ("redirect", 80, "/")),
+        ]
+        keys = iter([first_key, second_key])
+        websock = ws.WebSocket()
+
+        with mock.patch(
+            "websocket._core.connect",
+            side_effect=lambda *args: connect_results.pop(0),
+        ), mock.patch(
+            "websocket._handshake._create_sec_websocket_key",
+            side_effect=lambda: next(keys),
+        ):
+            websock.connect(
+                "ws://origin/",
+                header=[f"Sec-WebSocket-Key: {first_key}"],
+                redirect_limit=1,
+                subprotocols=["binary.v2"],
+                strict_subprotocol_negotiation=True,
+            )
+
+        try:
+            self.assertTrue(websock.connected)
+            self.assertIs(websock.sock, second_sock)
+            self.assertEqual(first_sock.closed, 1)
+            first_request = b"".join(first_sock.sent).decode("ascii")
+            second_request = b"".join(second_sock.sent).decode("ascii")
+            self.assertIn(f"Sec-WebSocket-Key: {first_key}", first_request)
+            self.assertIn(f"Sec-WebSocket-Key: {second_key}", second_request)
+            self.assertNotIn(second_key, first_request)
+            self.assertNotIn(first_key, second_request)
+            self.assertNotIn(f"Sec-WebSocket-Key: {first_key}", second_request)
+            self.assertIn("Sec-WebSocket-Protocol: binary.v2", second_request)
+        finally:
+            websock.shutdown()
+
+    def test_strict_redirect_failure_closes_new_socket(self):
+        key = "c6b8hTg4EeGb2gQMztV1/g=="
+        first_sock = RecordingSockMock()
+        second_sock = RecordingSockMock()
+        first_sock.add_packet(
+            b"HTTP/1.1 302 Found\r\nLocation: ws://redirect/\r\n\r\n"
+        )
+        second_sock.add_packet(handshake_packet(key))
+        connect_results = [
+            (first_sock, ("origin", 80, "/")),
+            (second_sock, ("redirect", 80, "/")),
+        ]
+        websock = ws.WebSocket()
+
+        with mock.patch(
+            "websocket._core.connect",
+            side_effect=lambda *args: connect_results.pop(0),
+        ), mock.patch(
+            "websocket._handshake._create_sec_websocket_key", return_value=key
+        ), self.assertRaises(WebSocketException):
+            websock.connect(
+                "ws://origin/",
+                redirect_limit=1,
+                subprotocols=["binary.v2"],
+                strict_subprotocol_negotiation=True,
+            )
+
+        self.assertFalse(websock.connected)
+        self.assertIsNone(websock.sock)
+        self.assertEqual(first_sock.closed, 1)
+        self.assertEqual(second_sock.closed, 1)
+
+    def test_read_headers_retains_duplicate_special_headers(self):
+        sock = SockMock()
+        sock.add_packet(
+            b"HTTP/1.1 101 Switching Protocols\r\n"
+            b"Sec-WebSocket-Protocol: binary.v2\r\n"
+            b"Sec-WebSocket-Protocol: text.v2\r\n"
+            b"Sec-WebSocket-Accept: first\r\n"
+            b"Sec-WebSocket-Accept: second\r\n\r\n"
+        )
+
+        _, headers, _ = read_headers(sock)
+
+        self.assertEqual(
+            headers.get_all("sec-websocket-protocol"),
+            ["binary.v2", "text.v2"],
+        )
+        self.assertEqual(
+            headers.get_all("sec-websocket-accept"),
+            ["first", "second"],
+        )
+
+    def test_legacy_mode_uses_last_duplicate_accept_header(self):
+        key = "c6b8hTg4EeGb2gQMztV1/g=="
+        sock = RecordingSockMock()
+        sock.add_packet(
+            b"HTTP/1.1 101 Switching Protocols\r\n"
+            b"Connection: Upgrade\r\n"
+            b"Upgrade: websocket\r\n"
+            b"Sec-WebSocket-Accept: stale-value\r\n"
+            + f"Sec-WebSocket-Accept: {accept_value(key)}\r\n".encode("ascii")
+            + b"\r\n"
+        )
+
+        websock = ws.WebSocket()
+        with mock.patch(
+            "websocket._handshake._create_sec_websocket_key", return_value=key
+        ):
+            websock.connect("ws://example.com", socket=sock)
+
+        try:
+            self.assertTrue(websock.connected)
+        finally:
+            websock.shutdown()
 
 
 class WebSocketCoreUnitTests(unittest.TestCase):

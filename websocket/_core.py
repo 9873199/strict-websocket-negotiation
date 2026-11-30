@@ -13,7 +13,12 @@ from ._exceptions import (
     WebSocketTimeoutException,
     WebSocketException,
 )
-from ._handshake import SUPPORTED_REDIRECT_STATUSES, handshake, handshake_response
+from ._handshake import (
+    SUPPORTED_REDIRECT_STATUSES,
+    TOKEN_RE,
+    handshake,
+    handshake_response,
+)
 from ._http import connect, proxy_info
 from ._logging import debug, error, trace, isEnabledForError, isEnabledForTrace
 from ._socket import _validate_timeout, getdefaulttimeout, recv, send, sock_opt
@@ -78,6 +83,41 @@ def _url_origin(url: str) -> str:
 # Headers tied to the authority the caller targeted. They must not follow a
 # redirect to a different scheme/host/port.
 _AUTHORITY_SCOPED_HEADERS = ("authorization", "proxy-authorization", "cookie", "host")
+
+def _validate_strict_subprotocols(subprotocols: Any) -> None:
+    if not isinstance(subprotocols, list) or not subprotocols:
+        raise WebSocketException("subprotocols must be a non-empty list")
+    seen = set()
+    for subprotocol in subprotocols:
+        if (
+            not isinstance(subprotocol, str)
+            or not TOKEN_RE.fullmatch(subprotocol)
+        ):
+            raise WebSocketException("subprotocols must contain valid HTTP tokens")
+        if subprotocol in seen:
+            raise WebSocketException("subprotocols must not contain duplicates")
+        seen.add(subprotocol)
+
+
+def _without_redirect_handshake_headers(options: dict) -> dict:
+    options = dict(options)
+    options.pop("socket", None)
+    header = options.get("header")
+    if header:
+        if isinstance(header, dict):
+            header = {
+                name: value
+                for name, value in header.items()
+                if name.strip().lower() != "sec-websocket-key"
+            }
+        else:
+            header = [
+                entry
+                for entry in header
+                if entry.split(":", 1)[0].strip().lower() != "sec-websocket-key"
+            ]
+        options["header"] = header
+    return options
 
 
 def _without_credentials(options: dict) -> dict:
@@ -330,18 +370,29 @@ class WebSocket:
             is refused with WebSocketException.
         subprotocols: list
             List of available subprotocols. Default is None.
+        strict_subprotocol_negotiation: bool
+            Require the server to select exactly one offered subprotocol.
+            Default is False for backwards-compatible handshake behavior.
         socket: socket
             Pre-initialized stream socket. With a wss:// URL, a socket that is
             not already an ssl.SSLSocket is wrapped in TLS using sslopt.
         """
         if "timeout" in options:
             _validate_timeout(options["timeout"])
+        if options.get("strict_subprotocol_negotiation", False):
+            _validate_strict_subprotocols(options.get("subprotocols"))
         self.sock_opt.timeout = options.get("timeout", self.sock_opt.timeout)
-        self.sock, addrs = connect(
-            url, self.sock_opt, proxy_info(**options), options.pop("socket", None)
-        )
+        old_sock = self.sock
+        supplied_socket = options.pop("socket", None)
+        self.connected = False
+        self.handshake_response = None
+        self.sock = None
 
         try:
+            self.sock, addrs = connect(
+                url, self.sock_opt, proxy_info(**options), supplied_socket
+            )
+
             self.handshake_response = handshake(self.sock, url, *addrs, **options)
             authority = _handshake_authority(url, addrs)
             for _ in range(options.pop("redirect_limit", 3)):
@@ -364,14 +415,17 @@ class WebSocket:
                             f"{_url_origin(location)}: "
                             "it would downgrade wss:// to unencrypted ws://"
                         )
+                    options = _without_redirect_handshake_headers(options)
                     url = location
                     self.sock.close()
+                    self.sock = None
+                    self.handshake_response = None
                     try:
                         self.sock, addrs = connect(
                             url,
                             self.sock_opt,
                             proxy_info(**options),
-                            options.pop("socket", None),
+                            None,
                         )
                     except ValueError as e:
                         raise WebSocketException(
@@ -396,6 +450,8 @@ class WebSocket:
             if self.sock:
                 self.sock.close()
                 self.sock = None
+            elif old_sock is not None and old_sock is not supplied_socket:
+                old_sock.close()
             raise
 
     def send(self, payload: Union[bytes, str], opcode: int = ABNF.OPCODE_TEXT) -> int:
@@ -798,6 +854,9 @@ def create_connection(
         Optional dict object for ssl socket options. See FAQ for details.
     subprotocols: list
         List of available subprotocols. Default is None.
+    strict_subprotocol_negotiation: bool
+        Require the server to select exactly one offered subprotocol.
+        Default is False for backwards-compatible handshake behavior.
     skip_utf8_validation: bool
         Skip utf8 validation.
     socket: socket
